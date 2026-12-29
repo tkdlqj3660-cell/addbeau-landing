@@ -154,7 +154,8 @@ a.btn:active{opacity:.88;transform:scale(.995)}
       <div class="vrow"><dt>ADDRESS</dt><dd>부산진구 전포대로209번길 39-8, 2층</dd></div>
       <div class="vrow"><dt>HOURS</dt><dd>매일 05:00 – 20:00</dd></div>
       <div class="vrow"><dt>PARKING</dt><dd>쌍용주차장(협소) · 1시간 2,000원(경차) · 주차비 미지원</dd></div>
-      <div class="vrow"><dt>INSTAGRAM</dt><dd><a href="https://www.instagram.com/addbeau_seomyeon/" target="_blank" rel="noopener">@addbeau_seomyeon</a></dd></div>
+      <div class="vrow"><dt>PHONE</dt><dd><a id="phone" href="tel:01091057765">010-9105-7765</a></dd></div>
+      <div class="vrow"><dt>INSTAGRAM</dt><dd><a id="ig" href="https://www.instagram.com/addbeau_seomyeon/" target="_blank" rel="noopener">@addbeau_seomyeon</a></dd></div>
     </dl>
   </section>
 
@@ -213,41 +214,64 @@ const GA4_ID        = "G-964SG0NN4X";       // GA4 '에드뷰 랜딩' 웹 스트
   }
 })();
 
-/* ── ② 예약 버튼: 클릭 이벤트 전송 → 150ms 뒤 이동 ───────────── */
+/* ── ② 클릭 추적: 예약(#book)·전화(#phone)·인스타(#ig) ──────────
+   src = ?src= 채널값 (없으면 direct). 각 클릭마다 Meta 픽셀 + GA4 이벤트를
+   함께 보낸다. 전화(tel:)·인스타(새 탭)는 브라우저 기본 동작을 건드리지 않는다. */
 (function () {
-  var book = document.getElementById('book');
-  if (!book) return;
   var src = (new URLSearchParams(location.search).get('src') || 'direct').slice(0, 50);
 
-  function sendEvents() {
+  function sendEvents(pixelEvent, pixelParams, gaEvent) {
     try {
       if (typeof window.fbq === 'function') {
-        window.fbq('track', 'Lead', { content_name: src });
+        window.fbq('track', pixelEvent, pixelParams);
       }
     } catch (_) {}
     try {
       if (typeof window.gtag === 'function') {
-        window.gtag('event', 'booking_click', { source: src, transport_type: 'beacon' });
+        window.gtag('event', gaEvent, { source: src, transport_type: 'beacon' });
       }
     } catch (_) {}
   }
 
-  book.addEventListener('click', function (e) {
-    // 새 탭·Ctrl/Cmd/Shift/Alt·휠 클릭은 브라우저 기본 동작을 살리고 이벤트만 전송
-    var openElsewhere = e.metaKey || e.ctrlKey || e.shiftKey || e.altKey ||
-      (typeof e.button === 'number' && e.button !== 0) || book.target === '_blank';
-    if (openElsewhere) { sendEvents(); return; }
+  // ① 네이버 예약(#book): 이벤트 전송 → 150ms 뒤 이동
+  var book = document.getElementById('book');
+  if (book) {
+    var sendBook = function () {
+      sendEvents('Lead', { content_name: src }, 'booking_click');
+    };
+    book.addEventListener('click', function (e) {
+      // 새 탭·Ctrl/Cmd/Shift/Alt·휠 클릭은 브라우저 기본 동작을 살리고 이벤트만 전송
+      var openElsewhere = e.metaKey || e.ctrlKey || e.shiftKey || e.altKey ||
+        (typeof e.button === 'number' && e.button !== 0) || book.target === '_blank';
+      if (openElsewhere) { sendBook(); return; }
 
-    var href = book.href;
-    // http(s) 외 주소(해시·스킴)는 기본 동작에 맡김
-    if (!/^https?:\/\//i.test(href)) return;
+      var href = book.href;
+      // http(s) 외 주소(해시·스킴)는 기본 동작에 맡김
+      if (!/^https?:\/\//i.test(href)) return;
 
-    e.preventDefault();
-    try { sendEvents(); } finally {
-      // 로더 미설정이어도 150ms 뒤 정상 이동 보장
-      setTimeout(function () { window.location.href = href; }, 150);
-    }
-  });
+      e.preventDefault();
+      try { sendBook(); } finally {
+        // 로더 미설정이어도 150ms 뒤 정상 이동 보장
+        setTimeout(function () { window.location.href = href; }, 150);
+      }
+    });
+  }
+
+  // ② 전화(#phone): tel: 기본 동작은 그대로 두고 이벤트만 전송
+  var phone = document.getElementById('phone');
+  if (phone) {
+    phone.addEventListener('click', function () {
+      sendEvents('Contact', { content_name: src, channel: 'phone' }, 'phone_click');
+    });
+  }
+
+  // ③ 인스타그램(#ig): 새 탭 기본 동작은 그대로 두고 이벤트만 전송
+  var ig = document.getElementById('ig');
+  if (ig) {
+    ig.addEventListener('click', function () {
+      sendEvents('Contact', { content_name: src, channel: 'instagram' }, 'instagram_click');
+    });
+  }
 })();
 </script>
 </body>
