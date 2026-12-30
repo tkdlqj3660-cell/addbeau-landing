@@ -235,7 +235,34 @@ const GA4_ID        = "G-964SG0NN4X";       // GA4 '에드뷰 랜딩' 웹 스트
     } catch (_) {}
   }
 
-  // ① 네이버 예약(#book): 이벤트 전송 → 150ms 뒤 이동
+  // ① 네이버 예약(#book): GA4·Meta 전송을 확인한 뒤 이동 (v5.1)
+  //    GA4 gtag.js는 이벤트를 약 5초 모아 보내고, event_callback은 전송 완료가 아니라
+  //    이벤트를 넣는 즉시(약 5ms) 불린다. 예전처럼 150ms 뒤 바로 이동하면 배칭 중인
+  //    booking_click이 끊겨 전송되지 않는다(실측).
+  //    → pagehide로 지금 바로 flush(gtag는 keepalive fetch로 전송)하고,
+  //      그 g/collect(booking_click) fetch 응답이 오는 순간 이동한다.
+  //      응답이 늦거나 로더가 없으면 550ms 안전장치로 이동한다.
+  var gaFlushDone = null;
+  (function () {
+    var origFetch = window.fetch;
+    if (typeof origFetch !== 'function') return;
+    window.fetch = function (input, init) {
+      var p = origFetch.apply(window, arguments);
+      try {
+        var url = typeof input === 'string' ? input : (input && input.url) || '';
+        var body = init && typeof init.body === 'string' ? init.body : '';
+        if (url.indexOf('/g/collect') !== -1 &&
+            (url.indexOf('booking_click') !== -1 || body.indexOf('booking_click') !== -1) &&
+            gaFlushDone) {
+          var cb = gaFlushDone;
+          gaFlushDone = null;
+          p.then(cb, cb);
+        }
+      } catch (_) {}
+      return p;
+    };
+  })();
+
   var book = document.getElementById('book');
   if (book) {
     var sendBook = function () {
@@ -252,9 +279,50 @@ const GA4_ID        = "G-964SG0NN4X";       // GA4 '에드뷰 랜딩' 웹 스트
       if (!/^https?:\/\//i.test(href)) return;
 
       e.preventDefault();
-      try { sendBook(); } finally {
-        // 로더 미설정이어도 150ms 뒤 정상 이동 보장
-        setTimeout(function () { window.location.href = href; }, 150);
+
+      var navigated = false;
+      var go = function () {
+        if (navigated) return;
+        navigated = true;
+        gaFlushDone = null;
+        window.location.href = href;
+      };
+
+      // ② Meta Lead: 클릭 즉시 전송
+      try {
+        if (typeof window.fbq === 'function') window.fbq('track', 'Lead', { content_name: src });
+      } catch (_) {}
+
+      // ③ 안전장치: 전송 확인이 늦어도 550ms 안에는 이동
+      setTimeout(go, 550);
+
+      // ④ GA4 booking_click: 즉시 flush → 전송 fetch 완료 시 이동
+      var sendGaBooking = function () {
+        gaFlushDone = go;
+        try {
+          if (typeof window.gtag === 'function') {
+            window.gtag('event', 'booking_click', {
+              source: src,
+              transport_type: 'beacon',
+              event_timeout: 500
+            });
+            // gtag GA4 기본 배칭(약 5초)을 기다리지 않고 지금 바로 전송
+            window.dispatchEvent(new Event('pagehide'));
+          }
+        } catch (_) {}
+      };
+      if (window.google_tag_manager) {
+        sendGaBooking();
+      } else {
+        // gtag.js가 아직 로드 전이면 최대 300ms까지만 기다렸다 전송
+        var waited = 0;
+        var iv = setInterval(function () {
+          waited += 50;
+          if (window.google_tag_manager || waited >= 300) {
+            clearInterval(iv);
+            sendGaBooking();
+          }
+        }, 50);
       }
     });
   }
